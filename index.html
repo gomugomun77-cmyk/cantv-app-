@@ -1,0 +1,740 @@
+<title>CANTV Field App</title>
+
+<!-- PWA Manifest -->
+<link rel="manifest" href="#" id="manifest-placeholder">
+
+<!-- Icons -->
+<link rel="icon" type="image/png" sizes="192x192" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%230066CC' width='100' height='100' rx='20'/><text x='50' y='65' font-size='50' text-anchor='middle' fill='white' font-family='Arial Black'>C</text></svg>">
+<link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%230066CC' width='100' height='100' rx='20'/><text x='50' y='65' font-size='50' text-anchor='middle' fill='white' font-family='Arial Black'>C</text></svg>">
+
+<script src="https://cdn.tailwindcss.com"></script>
+
+<style>
+    * {
+        -webkit-tap-highlight-color: transparent;
+        -webkit-touch-callout: none;
+    }
+    
+    body {
+        overscroll-behavior-y: contain;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    
+    input, textarea {
+        user-select: text;
+        -webkit-user-select: text;
+    }
+
+    @keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+    .animate-spin {
+        animation: spin 1s linear infinite;
+    }
+    
+    @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(20px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-in {
+        animation: fadeIn 0.3s ease-out;
+    }
+    
+    @keyframes slideIn {
+        from { transform: translateX(100%); }
+        to { transform: translateX(0); }
+    }
+    .slide-in {
+        animation: slideIn 0.3s ease-out;
+    }
+
+    @keyframes slideUp {
+        from { transform: translateY(100%); }
+        to { transform: translateY(0); }
+    }
+    .slide-up {
+        animation: slideUp 0.3s ease-out;
+    }
+
+    /* Prevent zoom on iOS */
+    input[type="text"],
+    input[type="password"],
+    input[type="email"],
+    input[type="number"],
+    textarea {
+        font-size: 16px !important;
+    }
+
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+        width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+        background: #0066CC;
+        border-radius: 3px;
+    }
+
+    /* Pull to refresh indicator */
+    .pull-to-refresh {
+        position: fixed;
+        top: -60px;
+        left: 0;
+        right: 0;
+        height: 60px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #0066CC;
+        color: white;
+        transition: top 0.3s;
+        z-index: 100;
+    }
+
+    .pull-to-refresh.active {
+        top: 0;
+    }
+
+    /* Bottom safe area for iOS */
+    .safe-bottom {
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    /* Haptic feedback simulation */
+    @keyframes vibrate {
+        0%, 100% { transform: translateX(0); }
+        25% { transform: translateX(-2px); }
+        75% { transform: translateX(2px); }
+    }
+    
+    .vibrate {
+        animation: vibrate 0.1s;
+    }
+</style>
+�
+🔄 Desliza para actualizar 
+
+
+<!-- Install Prompt -->
+<div id="installPrompt" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end">
+    <div class="bg-white w-full rounded-t-3xl p-6 slide-up safe-bottom">
+        <div class="text-center mb-6">
+            <div class="text-6xl mb-4">📱</div>
+            <h2 class="text-2xl font-bold mb-2">Instalar CANTV Field</h2>
+            <p class="text-gray-600">Instala la app para acceso rápido y uso sin conexión</p>
+        </div>
+        <button onclick="installApp()" class="w-full bg-blue-600 text-white py-4 rounded-xl font-bold mb-3">
+            Instalar Aplicación
+        </button>
+        <button onclick="closeInstallPrompt()" class="w-full border-2 border-gray-300 text-gray-700 py-4 rounded-xl font-bold">
+            Ahora No
+        </button>
+    </div>
+</div>
+
+<div id="app"></div>
+
+<script>
+    // =====================================================================
+    // PWA FUNCTIONALITY
+    // =====================================================================
+    
+    let deferredPrompt;
+    let installButton;
+
+    // Register Service Worker
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            registerSW();
+        });
+    }
+
+    async function registerSW() {
+        try {
+            // Create service worker inline
+            const swCode = `
+                const CACHE_NAME = 'cantv-field-v1';
+                const urlsToCache = ['/'];
+
+                self.addEventListener('install', event => {
+                    event.waitUntil(
+                        caches.open(CACHE_NAME)
+                            .then(cache => cache.addAll(urlsToCache))
+                    );
+                });
+
+                self.addEventListener('fetch', event => {
+                    event.respondWith(
+                        caches.match(event.request)
+                            .then(response => response || fetch(event.request))
+                    );
+                });
+            `;
+            
+            const blob = new Blob([swCode], { type: 'application/javascript' });
+            const swUrl = URL.createObjectURL(blob);
+            
+            await navigator.serviceWorker.register(swUrl);
+            console.log('✅ Service Worker registrado');
+        } catch (error) {
+            console.log('❌ Error al registrar Service Worker:', error);
+        }
+    }
+
+    // Install Prompt
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        
+        // Show install prompt after 3 seconds
+        setTimeout(() => {
+            if (!localStorage.getItem('cantv_installed')) {
+                document.getElementById('installPrompt').classList.remove('hidden');
+            }
+        }, 3000);
+    });
+
+    async function installApp() {
+        if (!deferredPrompt) {
+            alert('Para instalar:\n\niOS: Toca el botón de compartir y selecciona "Añadir a pantalla de inicio"\n\nAndroid: Abre el menú del navegador y selecciona "Instalar aplicación"');
+            closeInstallPrompt();
+            return;
+        }
+
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        
+        if (outcome === 'accepted') {
+            localStorage.setItem('cantv_installed', 'true');
+            closeInstallPrompt();
+            mostrarNotificacion('¡App instalada con éxito!', 'success');
+        }
+        
+        deferredPrompt = null;
+    }
+
+    function closeInstallPrompt() {
+        document.getElementById('installPrompt').classList.add('hidden');
+    }
+
+    // Create manifest dynamically
+    const manifest = {
+        name: "CANTV Field App",
+        short_name: "CANTV Field",
+        description: "Sistema de Gestión de Campo para técnicos CANTV",
+        start_url: ".",
+        display: "standalone",
+        background_color: "#0066CC",
+        theme_color: "#0066CC",
+        orientation: "portrait",
+        icons: [
+            {
+                src: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect fill='%230066CC' width='192' height='192' rx='40'/><text x='96' y='130' font-size='100' text-anchor='middle' fill='white' font-family='Arial Black'>C</text></svg>",
+                sizes: "192x192",
+                type: "image/svg+xml",
+                purpose: "any maskable"
+            },
+            {
+                src: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect fill='%230066CC' width='512' height='512' rx='100'/><text x='256' y='350' font-size='280' text-anchor='middle' fill='white' font-family='Arial Black'>C</text></svg>",
+                sizes: "512x512",
+                type: "image/svg+xml",
+                purpose: "any maskable"
+            }
+        ]
+    };
+
+    const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+    const manifestURL = URL.createObjectURL(manifestBlob);
+    document.getElementById('manifest-placeholder').setAttribute('href', manifestURL);
+
+    // =====================================================================
+    // HAPTIC FEEDBACK
+    // =====================================================================
+    
+    function vibrate(pattern = [10]) {
+        if ('vibrate' in navigator) {
+            navigator.vibrate(pattern);
+        }
+    }
+
+    // =====================================================================
+    // PULL TO REFRESH
+    // =====================================================================
+    
+    let touchStartY = 0;
+    let touchEndY = 0;
+    const pullThreshold = 80;
+
+    document.addEventListener('touchstart', (e) => {
+        touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+        touchEndY = e.touches[0].clientY;
+        const pullDistance = touchEndY - touchStartY;
+        
+        if (pullDistance > 0 && window.scrollY === 0) {
+            const indicator = document.getElementById('pullToRefresh');
+            if (pullDistance > pullThreshold) {
+                indicator.style.top = '0px';
+            } else {
+                indicator.style.top = `-${60 - pullDistance}px`;
+            }
+        }
+    }, { passive: true });
+
+    document.addEventListener('touchend', () => {
+        const indicator = document.getElementById('pullToRefresh');
+        const pullDistance = touchEndY - touchStartY;
+        
+        if (pullDistance > pullThreshold && window.scrollY === 0) {
+            vibrate([20]);
+            indicator.innerHTML = '<div class="animate-spin text-2xl">🔄</div>';
+            
+            setTimeout(() => {
+                location.reload();
+            }, 1000);
+        } else {
+            indicator.style.top = '-60px';
+        }
+        
+        touchStartY = 0;
+        touchEndY = 0;
+    }, { passive: true });
+
+    // =====================================================================
+    // CAMERA ACCESS
+    // =====================================================================
+    
+    async function tomarFotoReal(instalacionId) {
+        try {
+            // Request camera permission
+            const stream = await navigator.mediaDevices.getUserMedia({ 
+                video: { facingMode: 'environment' },
+                audio: false 
+            });
+
+            // Create camera modal
+            const modal = document.createElement('div');
+            modal.className = 'fixed inset-0 bg-black z-50 flex flex-col';
+            modal.innerHTML = `
+                <div class="flex-1 relative">
+                    <video id="cameraStream" autoplay playsinline class="w-full h-full object-cover"></video>
+                    <canvas id="cameraCanvas" class="hidden"></canvas>
+                </div>
+                <div class="p-6 bg-black bg-opacity-50 safe-bottom">
+                    <div class="flex items-center justify-center space-x-4">
+                        <button onclick="cerrarCamara()" class="bg-red-600 text-white p-4 rounded-full">
+                            <span class="text-2xl">❌</span>
+                        </button>
+                        <button onclick="capturarFoto('${instalacionId}')" class="bg-white p-6 rounded-full">
+                            <span class="text-3xl">📸</span>
+                        </button>
+                        <button onclick="cambiarCamara()" class="bg-blue-600 text-white p-4 rounded-full">
+                            <span class="text-2xl">🔄</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+            
+            document.body.appendChild(modal);
+            
+            const video = document.getElementById('cameraStream');
+            video.srcObject = stream;
+            
+            window.currentStream = stream;
+        } catch (error) {
+            console.error('Error al acceder a la cámara:', error);
+            alert('No se pudo acceder a la cámara. Por favor, permite el acceso en la configuración.');
+        }
+    }
+
+    function cerrarCamara() {
+        if (window.currentStream) {
+            window.currentStream.getTracks().forEach(track => track.stop());
+        }
+        document.querySelector('.fixed.inset-0.bg-black').remove();
+    }
+
+    async function cambiarCamara() {
+        const facingMode = window.currentFacingMode === 'user' ? 'environment' : 'user';
+        window.currentFacingMode = facingMode;
+        
+        if (window.currentStream) {
+            window.currentStream.getTracks().forEach(track => track.stop());
+        }
+        
+        const stream = await navigator.mediaDevices.getUserMedia({ 
+            video: { facingMode },
+            audio: false 
+        });
+        
+        const video = document.getElementById('cameraStream');
+        video.srcObject = stream;
+        window.currentStream = stream;
+    }
+
+    function capturarFoto(instalacionId) {
+        vibrate([50]);
+        
+        const video = document.getElementById('cameraStream');
+        const canvas = document.getElementById('cameraCanvas');
+        
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0);
+        
+        const imageData = canvas.toDataURL('image/jpeg', 0.8);
+        
+        const foto = {
+            id: `foto_${Date.now()}`,
+            instalacionId,
+            rutaLocal: imageData,
+            fechaCaptura: new Date(),
+            synced: false
+        };
+        
+        state.addFoto(instalacionId, foto);
+        cerrarCamara();
+        mostrarNotificacion('📸 Foto capturada', 'success');
+        render();
+    }
+
+    // =====================================================================
+    // GEOLOCATION
+    // =====================================================================
+    
+    async function obtenerUbicacion() {
+        return new Promise((resolve, reject) => {
+            if (!navigator.geolocation) {
+                reject('Geolocalización no soportada');
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    resolve({
+                        lat: position.coords.latitude,
+                        lng: position.coords.longitude,
+                        accuracy: position.coords.accuracy
+                    });
+                },
+                (error) => {
+                    reject(error.message);
+                },
+                {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 0
+                }
+            );
+        });
+    }
+
+    async function registrarUbicacion(instalacionId) {
+        try {
+            mostrarNotificacion('📍 Obteniendo ubicación...', 'info');
+            const ubicacion = await obtenerUbicacion();
+            
+            state.updateInstalacion(instalacionId, {
+                latitud: ubicacion.lat,
+                longitud: ubicacion.lng
+            });
+            
+            vibrate([30, 50, 30]);
+            mostrarNotificacion(`✅ Ubicación registrada (±${Math.round(ubicacion.accuracy)}m)`, 'success');
+            render();
+        } catch (error) {
+            mostrarNotificacion('❌ Error al obtener ubicación', 'error');
+        }
+    }
+
+    // =====================================================================
+    // DATA LAYER (Same as before)
+    // =====================================================================
+    
+    const MOCK_USER = {
+        id: '1',
+        username: 'tecnico01',
+        fullName: 'Juan Pérez',
+        email: 'juan.perez@cantv.com.ve',
+        role: 'TÉCNICO'
+    };
+
+    const MOCK_INSTALACIONES = [
+        {
+            id: '1',
+            clienteNombre: 'María González',
+            clienteCedula: 'V-12345678',
+            clienteTelefono: '0424-1234567',
+            direccion: 'Av. Principal, Edificio Torre Azul, Piso 3, Apto 3-B, Puerto Ayacucho',
+            tipoServicio: 'INTERNET',
+            estado: 'ASIGNADA',
+            tecnicoId: '1',
+            fechaCreacion: new Date('2024-01-15T08:30:00'),
+            fechaAsignacion: new Date('2024-01-16T10:00:00'),
+            latitud: 5.6639,
+            longitud: -67.6236,
+            notas: 'Cliente solicita instalación preferiblemente en la mañana.',
+            synced: true,
+            fotos: []
+        },
+        {
+            id: '2',
+            clienteNombre: 'Carlos Rodríguez',
+            clienteCedula: 'V-87654321',
+            clienteTelefono: '0414-7654321',
+            direccion: 'Calle 5 con Carrera 3, Casa #45, Sector Centro',
+            tipoServicio: 'TELEFONIA',
+            estado: 'EN_PROGRESO',
+            tecnicoId: '1',
+            fechaCreacion: new Date('2024-01-20T14:15:00'),
+            fechaAsignacion: new Date('2024-01-21T09:00:00'),
+            latitud: null,
+            longitud: null,
+            notas: 'Instalación en proceso.',
+            synced: false,
+            fotos: []
+        },
+        {
+            id: '3',
+            clienteNombre: 'Ana Martínez',
+            clienteCedula: 'V-45678901',
+            clienteTelefono: '0426-4567890',
+            direccion: 'Urbanización Los Pinos, Calle Los Robles, Casa 23',
+            tipoServicio: 'TV',
+            estado: 'COMPLETADA',
+            tecnicoId: '1',
+            fechaCreacion: new Date('2024-01-10T11:00:00'),
+            fechaAsignacion: new Date('2024-01-12T08:00:00'),
+            fechaCompletado: new Date('2024-01-22T16:30:00'),
+            latitud: 5.6550,
+            longitud: -67.6150,
+            notas: 'Instalación completada satisfactoriamente.',
+            synced: true,
+            fotos: []
+        },
+        {
+            id: '4',
+            clienteNombre: 'Pedro Sánchez',
+            clienteCedula: 'V-23456789',
+            clienteTelefono: '0412-3456789',
+            direccion: 'Sector La Esperanza, Calle Principal, Local Comercial',
+            tipoServicio: 'INTERNET',
+            estado: 'PENDIENTE',
+            fechaCreacion: new Date('2024-01-25T09:45:00'),
+            latitud: null,
+            longitud: null,
+            notas: 'Instalación pendiente de asignación.',
+            synced: true,
+            fotos: []
+        }
+    ];
+
+    class AppState {
+        constructor() {
+            this.currentScreen = 'splash';
+            this.isAuthenticated = false;
+            this.user = null;
+            this.instalaciones = [...MOCK_INSTALACIONES];
+            this.selectedInstalacion = null;
+            this.syncStatus = {
+                pending: 1,
+                lastSync: null,
+                isSyncing: false
+            };
+            this.loadFromStorage();
+        }
+
+        loadFromStorage() {
+            const auth = localStorage.getItem('cantv_auth');
+            const userData = localStorage.getItem('cantv_user');
+            
+            if (auth === 'true' && userData) {
+                this.isAuthenticated = true;
+                this.user = JSON.parse(userData);
+            }
+
+            const instalacionesData = localStorage.getItem('cantv_instalaciones');
+            if (instalacionesData) {
+                this.instalaciones = JSON.parse(instalacionesData).map(inst => ({
+                    ...inst,
+                    fechaCreacion: new Date(inst.fechaCreacion),
+                    fechaAsignacion: inst.fechaAsignacion ? new Date(inst.fechaAsignacion) : null,
+                    fechaCompletado: inst.fechaCompletado ? new Date(inst.fechaCompletado) : null
+                }));
+            }
+        }
+
+        saveToStorage() {
+            localStorage.setItem('cantv_auth', this.isAuthenticated);
+            if (this.user) {
+                localStorage.setItem('cantv_user', JSON.stringify(this.user));
+            }
+            localStorage.setItem('cantv
+              
+Cerrar Sesión
+
+
+
+`;
+document.body.appendChild(overlay);
+}
+function cambiarEstado(instalacionId) {
+        vibrate([30]);
+        const estados = ['ASIGNADA', 'EN_PROGRESO', 'COMPLETADA'];
+        const inst = state.instalaciones.find(i => i.id === instalacionId);
+        const currentIndex = estados.indexOf(inst.estado);
+        
+        const overlay = document.createElement('div');
+        overlay.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-end z-50 fade-in';
+        overlay.innerHTML = `
+            <div class="bg-white rounded-t-3xl p-8 w-full shadow-2xl slide-up safe-bottom">
+                <h2 class="text-3xl font-bold mb-8 text-center">Cambiar Estado</h2>
+                <div class="space-y-4">
+                    ${estados.map(estado => {
+                        const info = getStatusInfo(estado);
+                        const isDisabled = estados.indexOf(estado) <= currentIndex && estado !== 'COMPLETADA';
+                        return `
+                            <button
+                                onclick="${isDisabled ? '' : `vibrate([50]); actualizarEstado('${instalacionId}', '${estado}'); this.closest('.fixed').remove()`}"
+                                class="w-full ${info.color} p-6 rounded-2xl font-bold transition-all text-lg ${
+                                    isDisabled ? 'opacity-40' : 'active:scale-95 shadow-lg'
+                                }"
+                                ${isDisabled ? 'disabled' : ''}
+                            >
+                                <span class="text-3xl mr-3">${info.icon}</span>
+                                ${info.label}
+                            </button>
+                        `;
+                    }).join('')}
+                </div>
+                <button
+                    onclick="this.closest('.fixed').remove()"
+                    class="w-full mt-4 border-4 border-gray-300 text-gray-700 py-5 rounded-2xl font-bold active:scale-95 transition-all text-lg"
+                >
+                    Cancelar
+                </button>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+    }
+
+    function actualizarEstado(instalacionId, nuevoEstado) {
+        const updates = { estado: nuevoEstado };
+        if (nuevoEstado === 'COMPLETADA') {
+            updates.fechaCompletado = new Date();
+        }
+        state.updateInstalacion(instalacionId, updates);
+        state.selectedInstalacion = state.instalaciones.find(i => i.id === instalacionId);
+        render();
+        
+        mostrarNotificacion(`✅ Estado actualizado a ${nuevoEstado}`, 'success');
+    }
+
+    function verEnMapa(lat, lng) {
+        vibrate([30]);
+        const url = `https://www.google.com/maps?q=${lat},${lng}`;
+        window.open(url, '_blank');
+    }
+
+    async function iniciarSync() {
+        vibrate([50]);
+        state.syncStatus.isSyncing = true;
+        render();
+
+        let progress = 0;
+        const interval = setInterval(() => {
+            progress += 10;
+            const progressBar = document.getElementById('syncProgress');
+            const progressText = document.getElementById('syncProgressText');
+            if (progressBar && progressText) {
+                progressBar.style.width = `${progress}%`;
+                progressText.textContent = `${progress}%`;
+            }
+            
+            if (progress >= 100) {
+                clearInterval(interval);
+                setTimeout(async () => {
+                    await state.syncAllData();
+                    vibrate([50, 100, 50]);
+                    mostrarNotificacion('✅ Sincronización completada', 'success');
+                    render();
+                }, 500);
+            }
+        }, 200);
+    }
+
+    function mostrarNotificacion(mensaje, tipo = 'info') {
+        const colores = {
+            success: 'from-green-500 to-green-600',
+            error: 'from-red-500 to-red-600',
+            info: 'from-blue-500 to-blue-600',
+            warning: 'from-yellow-500 to-yellow-600'
+        };
+
+        const notif = document.createElement('div');
+        notif.className = `fixed top-20 left-4 right-4 bg-gradient-to-r ${colores[tipo]} text-white px-6 py-5 rounded-2xl shadow-2xl z-50 fade-in font-bold text-lg text-center`;
+        notif.textContent = mensaje;
+        document.body.appendChild(notif);
+
+        setTimeout(() => {
+            notif.style.opacity = '0';
+            notif.style.transform = 'translateY(-30px)';
+            notif.style.transition = 'all 0.4s';
+            setTimeout(() => notif.remove(), 400);
+        }, 3000);
+    }
+
+    // =====================================================================
+    // RENDER
+    // =====================================================================
+
+    function render() {
+        const screens = {
+            splash: SplashScreen,
+            login: LoginScreen,
+            dashboard: DashboardScreen,
+            instalaciones: InstalacionesListScreen,
+            'instalacion-detail': InstalacionDetailScreen,
+            sync: SyncScreen,
+            map: MapScreen,
+            tareas: TareasScreen
+        };
+
+        const app = document.getElementById('app');
+        const screenFunction = screens[state.currentScreen];
+        
+        if (screenFunction) {
+            app.innerHTML = screenFunction();
+            
+            if (state.currentScreen === 'login') {
+                const form = document.getElementById('loginForm');
+                if (form) {
+                    form.addEventListener('submit', (e) => {
+                        e.preventDefault();
+                        const username = document.getElementById('username').value;
+                        const password = document.getElementById('password').value;
+                        const result = state.login(username, password);
+                        
+                        if (result.success) {
+                            state.navigate('dashboard');
+                        } else {
+                            const errorDiv = document.getElementById('loginError');
+                            errorDiv.classList.remove('hidden');
+                            errorDiv.querySelector('p').textContent = result.error;
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    // Iniciar
+    render();
+</script>
